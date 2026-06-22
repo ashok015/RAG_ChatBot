@@ -1,0 +1,54 @@
+Ashok V
+B.Tech CSE (AI/ML) | Vels University, Chennai
++91 8608395499
+ashokinfor4@gmail.com
+linkedin.com/in/ashokv15
+github.com/ashok015
+Summary
+Aspiring AI/ML engineer with a strong foundation in Python, data analysis, and end-to-end machine learning
+workflows. Completed intensive hands-on projects, including credit risk and insurance prediction apps. Passionate
+about data-driven decision making, model deployment, and real-world impact. Skilled in translating business
+requirements into actionable ML solutions. Eager to join innovative teams and contribute to impactful AI
+applications.
+Education
+B.Tech in Computer Science and Engineering (AI/ML)
+2022 – 2026
+Vels Institute of Science and Technology, Chennai
+Relevant Coursework: Machine Learning, Data Science, Linear Algebra, Python Programming, Software
+Engineering
+Skills
+• Languages: Python, SQL
+• Libraries: Pandas, NumPy,
+Scikit-learn, Matplotlib,
+TensorFlow, Keras
+• Tools: Streamlit, Heroku, Flask,
+FastAPI, Git, VS Code
+• Techniques: EDA, Model
+Deployment, Regression,
+Classification, Deep Learning
+• AI/ML: LLM Integration, RAG
+Basics, Prompt Engineering,
+API Development
+• Soft Skills: Team
+Collaboration, Problem Solving,
+Time Management
+Projects
+Health Insurance Premium Prediction App — Link
+– Developed an end-to-end regression model to estimate insurance premiums using demographics and health data.
+– Applied advanced feature engineering and handled imbalanced data using SMOTE.
+– Created an interactive Streamlit interface with sliders and visualizations for real-time predictions.
+– Deployed app on Heroku with a clean, responsive UI.
+Credit Risk Modelling App — Link
+– Created a classification model using logistic regression and random forest to assess borrower risk.
+– Performed EDA, managed class imbalance, and integrated SHAP for model interpretability.
+– Deployed the model with Streamlit and hosted the app for public access.
+Certifications
+• Machine Learning Masterclass by Codebasics (Mar 2025)
+Covered Python, Pandas, supervised & unsupervised ML, MLOps, and deployment of ML apps.
+Achievements
+• Completed 60+ hours of structured ML training with hands-on projects.
+• Deployed 2 real-time machine learning apps using Streamlit and Heroku.
+• Maintained a professional GitHub portfolio showcasing ML work.
+• Achieved 70%+ score in every ML module quiz during certification.
+Languages
+• English, Tamil(Native)
