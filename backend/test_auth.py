@@ -24,7 +24,12 @@ client = TestClient(app)
 
 # Helper to run async db cleanups in tests
 def run_async(coro):
-    return asyncio.get_event_loop().run_until_complete(coro)
+    try:
+        loop = asyncio.get_event_loop()
+    except RuntimeError:
+        loop = asyncio.new_event_loop()
+        asyncio.set_event_loop(loop)
+    return loop.run_until_complete(coro)
 
 def test_auth_flow():
     # Setup test credentials
@@ -93,6 +98,40 @@ def test_auth_flow():
     res_me_bad = client.get("/auth/me")
     print(f"Me unauthenticated response: {res_me_bad.status_code} - {res_me_bad.json()}")
     assert res_me_bad.status_code == 401
+
+    # 4. Verify forgot password endpoint
+    print("4. Testing POST /auth/forgot-password...")
+    res_forgot = client.post("/auth/forgot-password", json={"email": test_email})
+    print(f"Forgot response: {res_forgot.status_code} - {res_forgot.json()}")
+    assert res_forgot.status_code == 200
+    assert res_forgot.json()["status"] == "success"
+
+    # Get the code from DB directly
+    user_record = run_async(users_collection.find_one({"email": test_email}))
+    assert user_record is not None
+    reset_code = user_record.get("reset_code")
+    assert reset_code is not None
+    print(f"Found verification code in database: {reset_code}")
+
+    # 5. Verify reset password endpoint
+    print("5. Testing POST /auth/reset-password...")
+    new_password = "EvenMoreSecurePassword123!"
+    reset_payload = {
+        "email": test_email,
+        "code": reset_code,
+        "new_password": new_password
+    }
+    res_reset = client.post("/auth/reset-password", json=reset_payload)
+    print(f"Reset response: {res_reset.status_code} - {res_reset.json()}")
+    assert res_reset.status_code == 200
+    assert res_reset.json()["status"] == "success"
+
+    # Verify that we can log in with new password
+    print("Verifying login with new password...")
+    res_login_new = client.post("/auth/login", json={"email": test_email, "password": new_password})
+    print(f"Login with new password response: {res_login_new.status_code}")
+    assert res_login_new.status_code == 200
+    assert "access_token" in res_login_new.json()
 
     # Cleanup after test
     print("Cleaning up test user...")

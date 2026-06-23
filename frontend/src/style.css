@@ -618,6 +618,10 @@ body, html {
     display: none !important;
   }
 
+  .expand-sidebar-btn {
+    display: none !important;
+  }
+
   /* Dimming Background Overlay on mobile menu active */
   .sidebar-overlay {
     display: block;

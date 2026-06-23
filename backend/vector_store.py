@@ -55,8 +55,8 @@ def add_documents_to_store(docs: list[dict], namespace: str) -> None:
 
 
 def add_documents_to_store_for_file(docs: list[dict], namespace: str, filename: str) -> None:
-    """Embeds document chunks and upserts them to the index under a namespace, deleting any previous chunks for this file first."""
-    # Delete previous chunks for this specific file in the namespace first to allow re-uploading
+    """Embeds document chunks and upserts them to the index under a namespace for a specific file."""
+    # Delete existing vectors for this file in this namespace first to avoid duplicates
     try:
         index.delete(filter={"source": filename}, namespace=namespace)
     except Exception:
@@ -86,9 +86,7 @@ def add_documents_to_store_for_file(docs: list[dict], namespace: str, filename: 
             })
 
     # Upsert vectors into Pinecone under the given namespace
-    if vectors:
-        index.upsert(vectors=vectors, namespace=namespace)
-
+    index.upsert(vectors=vectors, namespace=namespace)
 
 
 def search_documents(query: str, namespace: str, top_k: int = 4) -> list[dict]:

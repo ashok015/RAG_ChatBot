@@ -94,13 +94,7 @@ function App() {
 
   const [question, setQuestion] = useState('')
   const [isSidebarOpen, setIsSidebarOpen] = useState(false)
-  const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(() => {
-    return localStorage.getItem('pdf_sidebar_collapsed') === 'true'
-  })
-
-  useEffect(() => {
-    localStorage.setItem('pdf_sidebar_collapsed', isSidebarCollapsed)
-  }, [isSidebarCollapsed])
+  const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(false)
 
   const messagesEndRef = useRef(null)
 
