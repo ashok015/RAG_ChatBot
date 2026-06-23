@@ -7,9 +7,10 @@ from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 from bson import ObjectId
 
-from backend.pdf_utils import extract_text_from_pdf, chunk_text
+from backend.pdf_utils import extract_text_from_pdf, chunk_text, extract_text
 from backend.vector_store import (
     add_documents_to_store,
+    add_documents_to_store_for_file,
     search_documents,
     is_store_empty,
     delete_store_namespace,
@@ -53,6 +54,10 @@ class QueryRequest(BaseModel):
 class DeleteRequest(BaseModel):
     chat_id: str
 
+class DeleteFileRequest(BaseModel):
+    chat_id: str
+    filename: str
+
 
 class ChatCreateRequest(BaseModel):
     id: str
@@ -74,11 +79,15 @@ async def get_chats(current_user: dict = Depends(get_current_user)):
     cursor = chats_collection.find({"user_id": user_id}).sort("updated_at", -1)
     chats = []
     async for doc in cursor:
+        uploaded_files = doc.get("uploaded_files", [])
+        if not uploaded_files and doc.get("uploaded_file"):
+            uploaded_files = [doc["uploaded_file"]]
         chats.append({
             "id": doc["_id"],
             "name": doc["name"],
             "messages": doc.get("messages", []),
-            "uploadedFile": doc.get("uploaded_file"),
+            "uploadedFiles": uploaded_files,
+            "uploadedFile": uploaded_files[0] if uploaded_files else None,
             "status": doc.get("status", "")
         })
     return chats
@@ -134,6 +143,101 @@ async def update_chat(chat_id: str, request: ChatUpdateRequest, current_user: di
 
 
 # Secured Chatbot Vector Endpoints
+@app.post("/upload-files")
+async def upload_files(
+    chat_id: str,
+    files: list[UploadFile] = File(...),
+    current_user: dict = Depends(get_current_user)
+):
+    # Verify ownership of the chat
+    user_id = ObjectId(current_user["id"])
+    chat = await chats_collection.find_one({"_id": chat_id, "user_id": user_id})
+    if not chat:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Chat session not found or unauthorized.")
+
+    os.makedirs(TEMP_DIR, exist_ok=True)
+    
+    # Get currently uploaded files
+    uploaded_files = chat.get("uploaded_files", [])
+    if not uploaded_files and chat.get("uploaded_file"):
+        uploaded_files = [chat["uploaded_file"]]
+    
+    new_filenames = []
+    total_chunks = 0
+    
+    for file in files:
+        filename = file.filename
+        ext = os.path.splitext(filename.lower())[1]
+        
+        # Check if file already exists in this chat session to prevent duplicate ingest
+        if filename in uploaded_files:
+            continue
+            
+        temp_path = os.path.join(TEMP_DIR, f"{uuid.uuid4().hex}{ext}")
+        try:
+            # Save file temporarily
+            with open(temp_path, "wb") as f:
+                f.write(await file.read())
+            
+            # Extract text using general helper
+            text = extract_text(temp_path, filename)
+            chunks = chunk_text(text)
+            
+            if not chunks:
+                continue # Skip empty files
+                
+            docs = [
+                {"id": str(uuid.uuid4()), "text": chunk, "metadata": {"source": filename}}
+                for chunk in chunks
+            ]
+            
+            # Ingest docs to Pinecone for this file
+            add_documents_to_store_for_file(docs, namespace=chat_id, filename=filename)
+            new_filenames.append(filename)
+            total_chunks += len(chunks)
+        except ValueError as e:
+            raise HTTPException(status_code=400, detail=str(e))
+        except Exception as e:
+            print(f"Error processing file {filename}: {e}")
+            raise HTTPException(status_code=500, detail=f"Error processing {filename}: {str(e)}")
+        finally:
+            if os.path.exists(temp_path):
+                os.remove(temp_path)
+                
+    if not new_filenames:
+        return {"status": "success", "detail": "No new files were uploaded."}
+        
+    # Update DB
+    updated_list = list(set(uploaded_files + new_filenames))
+    upload_messages = [
+        {
+            "role": "user",
+            "content": f"Uploaded document: {filename}",
+            "is_file": True,
+            "filename": filename,
+            "timestamp": datetime.now(timezone.utc).isoformat()
+        }
+        for filename in new_filenames
+    ]
+    
+    await chats_collection.update_one(
+        {"_id": chat_id},
+        {
+            "$set": {
+                "uploaded_files": updated_list,
+                "uploaded_file": updated_list[0] if updated_list else None,
+                "status": "Uploaded",
+                "updated_at": datetime.now(timezone.utc)
+            },
+            "$push": {
+                "messages": {"$each": upload_messages}
+            }
+        }
+    )
+    
+    return {"status": "success", "uploaded": new_filenames, "chunks": total_chunks, "messages": upload_messages}
+
+
 @app.post("/upload-pdf")
 async def upload_pdf(chat_id: str, file: UploadFile = File(...), current_user: dict = Depends(get_current_user)):
     # Verify ownership of the chat
@@ -224,7 +328,7 @@ async def query(request: QueryRequest, current_user: dict = Depends(get_current_
 
 
 @app.post("/delete-file")
-async def delete_file(request: DeleteRequest, current_user: dict = Depends(get_current_user)):
+async def delete_file(request: DeleteFileRequest, current_user: dict = Depends(get_current_user)):
     user_id = ObjectId(current_user["id"])
     
     # Check ownership
@@ -232,16 +336,35 @@ async def delete_file(request: DeleteRequest, current_user: dict = Depends(get_c
     if not chat:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Chat session not found or unauthorized.")
 
-    # Clear the uploaded document vectors for the given chat session namespace
-    delete_store_namespace(request.chat_id)
+    # Delete chunks for this specific file in Pinecone
+    try:
+        index.delete(filter={"source": request.filename}, namespace=request.chat_id)
+    except Exception as e:
+        print(f"Error deleting file from Pinecone: {e}")
     
-    # Update database
+    # Update database list
+    uploaded_files = chat.get("uploaded_files", [])
+    if not uploaded_files and chat.get("uploaded_file"):
+        uploaded_files = [chat["uploaded_file"]]
+        
+    updated_list = [f for f in uploaded_files if f != request.filename]
+    
     await chats_collection.update_one(
         {"_id": request.chat_id},
-        {"$set": {"uploaded_file": None, "status": "File deleted", "updated_at": datetime.now(timezone.utc)}}
+        {
+            "$set": {
+                "uploaded_files": updated_list,
+                "uploaded_file": updated_list[0] if updated_list else None,
+                "status": "File deleted" if updated_list else "All files deleted",
+                "updated_at": datetime.now(timezone.utc)
+            },
+            "$pull": {
+                "messages": {"filename": request.filename}
+            }
+        }
     )
 
-    return {"status": "success", "detail": f"File deleted from chat namespace: {request.chat_id}"}
+    return {"status": "success", "detail": f"File '{request.filename}' deleted from chat namespace: {request.chat_id}"}
 
 
 @app.post("/delete-chat")
@@ -266,10 +389,19 @@ async def delete_chat(request: DeleteRequest, current_user: dict = Depends(get_c
 async def get_active_files(current_user: dict = Depends(get_current_user)):
     """Scan active files belonging only to the authenticated user from MongoDB Atlas (avoids multi-user namespace leaks)."""
     user_id = ObjectId(current_user["id"])
-    cursor = chats_collection.find({"user_id": user_id, "uploaded_file": {"$ne": None}})
+    cursor = chats_collection.find({
+        "user_id": user_id,
+        "$or": [
+            {"uploaded_file": {"$ne": None}},
+            {"uploaded_files": {"$exists": True, "$not": {"$size": 0}}}
+        ]
+    })
     active_namespaces = {}
     async for doc in cursor:
-        active_namespaces[doc["_id"]] = doc["uploaded_file"]
+        uploaded_files = doc.get("uploaded_files", [])
+        if not uploaded_files and doc.get("uploaded_file"):
+            uploaded_files = [doc["uploaded_file"]]
+        active_namespaces[doc["_id"]] = uploaded_files
     return active_namespaces
 
 

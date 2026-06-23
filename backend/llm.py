@@ -27,7 +27,13 @@ def query_groq_with_context(question: str, context: str) -> str:
             "Do NOT reference the document or say you cannot find it in the document for general greetings.\n"
             "2. If the user asks a question about the document, use the context provided below to answer "
             "as accurately as possible. If the context does not contain the answer, state that you cannot "
-            "find the answer in the document.\n\n"
+            "find the answer in the document.\n"
+            "3. Format your response cleanly and structure it using markdown.\n"
+            "   - Break down the information topic-by-topic.\n"
+            "   - Use bold topic headers (e.g., **Topic Name** or ### Topic Name).\n"
+            "   - Use bullet points (- or *) or numbered lists (1., 2.) for the details under each topic.\n"
+            "   - Always put double newlines (\\n\\n) between different topics and sections, and put each list item on a separate line.\n"
+            "   - Avoid returning single long blocks of paragraph text or inline lists without newlines.\n\n"
             "DOCUMENT CONTEXT:\n{context}"
         )),
         ("user", "{question}")

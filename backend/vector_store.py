@@ -54,6 +54,43 @@ def add_documents_to_store(docs: list[dict], namespace: str) -> None:
     index.upsert(vectors=vectors, namespace=namespace)
 
 
+def add_documents_to_store_for_file(docs: list[dict], namespace: str, filename: str) -> None:
+    """Embeds document chunks and upserts them to the index under a namespace, deleting any previous chunks for this file first."""
+    # Delete previous chunks for this specific file in the namespace first to allow re-uploading
+    try:
+        index.delete(filter={"source": filename}, namespace=namespace)
+    except Exception:
+        pass
+
+    vectors = []
+    batch_size = 32
+    for i in range(0, len(docs), batch_size):
+        batch = docs[i:i + batch_size]
+        texts = [doc["text"] for doc in batch]
+
+        # Get embeddings from Pinecone hosted inference
+        embeddings_res = pc.inference.embed(
+            model=EMBEDDING_MODEL,
+            inputs=texts,
+            parameters={"input_type": "passage", "truncate": "END"}
+        )
+
+        for doc, emb in zip(batch, embeddings_res):
+            metadata = doc.get("metadata", {})
+            metadata["text"] = doc["text"]  # Store raw text in metadata for context retrieval
+
+            vectors.append({
+                "id": doc.get("id") or str(uuid.uuid4()),
+                "values": emb.values,
+                "metadata": metadata
+            })
+
+    # Upsert vectors into Pinecone under the given namespace
+    if vectors:
+        index.upsert(vectors=vectors, namespace=namespace)
+
+
+
 def search_documents(query: str, namespace: str, top_k: int = 4) -> list[dict]:
     """Retrieves top_k most similar document chunks from Pinecone based on the query within a namespace."""
     # 1. Embed query text
